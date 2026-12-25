@@ -6,8 +6,10 @@ import copy
 import json
 import re
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -74,6 +76,14 @@ class Checker(unittest.TestCase):
     def first(self, rec):
         return rec["categories"][0]["components"][0]["elements"][0]
 
+    def test_blank_or_null_text(self):
+        for change in (lambda r: r["tools"]["mem0"].update(name=""),
+                       lambda r: r["tools"]["mem0"].pop("name"),
+                       lambda r: self.first(r).update(closed=None),
+                       lambda r: r["categories"][0].update(what=None),
+                       lambda r: r["categories"][0]["components"][0].update(what="")):
+            self.assertTrue(self.broken(change))
+
     def test_empty_pick(self):
         self.assertTrue(self.broken(lambda r: self.first(r).update(pick="")))
 
@@ -88,6 +98,17 @@ class Checker(unittest.TestCase):
 
     def test_unknown_component_priority(self):
         self.assertTrue(self.broken(lambda r: r["categories"][0]["components"][0].update(priority="P5")))
+
+    def test_product_named_twice(self):
+        text = (ROOT / "checklist.json").read_text()
+        twice = text.replace('\n  "mem0": {', '\n  "mem0": {"name": "The first entry"},\n  "mem0": {', 1)
+        self.assertNotEqual(text, twice)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "checklist.json"
+            path.write_text(twice)
+            with mock.patch.object(render, "RECORD", path), self.assertRaises(SystemExit) as stop:
+                render.main(["--check"])
+        self.assertIn("mem0", str(stop.exception))
 
     def test_repeated_id(self):
         self.assertTrue(self.broken(lambda r: r["categories"][1].update(id=r["categories"][0]["id"])))

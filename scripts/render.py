@@ -88,16 +88,19 @@ def problems(rec):
                 out.append(f"{m.get('id')}: unknown priority")
             if not m.get("elements"):
                 out.append(f"{m.get('id')}: no elements")
+            for f in ("name", "what"):
+                if not str(m.get(f) or "").strip():
+                    out.append(f"{m.get('id')}.{f}: empty")
             for e in m.get("elements") or []:
                 ident(e.get("id"), m["id"])
                 for f in ("name", "what", "open", "closed", "pick", "why"):
-                    if not str(e.get(f, "")).strip():
+                    if not str(e.get(f) or "").strip():
                         out.append(f"{e.get('id')}.{f}: empty")
                 out += [f"{e['id']}: link {u!r} is not https" for u in e.get("links", []) if not HTTPS.match(u)]
                 out += [f"{e['id']}: names {s!r}, not in tools" for s in e.get("tools", []) + e.get("alts", [])
                         if s not in tools]
         for f in ("name", "question", "what"):
-            if not str(c.get(f, "")).strip():
+            if not str(c.get(f) or "").strip():
                 out.append(f"{c.get('id')}.{f}: empty")
     routes = rec["access"]["routes"]
     if sorted(cols(rec)) != sorted(routes) or set(rec["score"]["route_points"]) != set(routes):
@@ -105,6 +108,8 @@ def problems(rec):
     if set(rec["score"]["weights"]) != {"access", "adoption", "quality", "cost", "openness"}:
         out.append("score.weights: need access, adoption, quality, cost and openness")
     for slug, t in tools.items():
+        if not str(t.get("name") or "").strip():
+            out.append(f"tools.{slug}.name: empty")
         if not HTTPS.match(t.get("url", "")) or not is_day(t.get("read", "")):
             out.append(f"tools.{slug}: needs an https url and a read date")
         for rid in cols(rec):
@@ -276,6 +281,15 @@ def products_page(rec):
     return "\n".join(p + ["", "Back to the [checklist](README.md)."]) + "\n"
 
 
+def once(pairs):
+    """A JSON object whose keys all differ: json keeps only the last of a repeated key and drops the rest without a word."""
+    keys = [k for k, _ in pairs]
+    twice = sorted({k for k in keys if keys.count(k) > 1})
+    if twice:
+        raise SystemExit(f"checklist.json names {', '.join(twice)} more than once in the same object")
+    return dict(pairs)
+
+
 def splice(doc, body):
     if doc.count(START) != 1 or doc.count(END) != 1:
         raise SystemExit("README.md needs exactly one checklist:start and one checklist:end marker")
@@ -287,7 +301,7 @@ def main(argv):
     if {"-h", "--help"} & set(argv):
         print(__doc__)
         return 0
-    rec = json.loads(RECORD.read_text())
+    rec = json.loads(RECORD.read_text(), object_pairs_hook=once)
     bad = problems(rec)
     if bad:
         print(f"checklist.json has {len(bad)} problem(s):", *[f"  - {x}" for x in bad[:60]], sep="\n")
