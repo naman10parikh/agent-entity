@@ -118,6 +118,7 @@ shows only the entries you meant to change, their rendered views and any hand-ty
 
 ## What not to do
 
+- Do not delete a folder you did not make. Put scratch files in a new folder from `mktemp -d`, because other sessions share `$TMPDIR`.
 - Do not hand-edit a rendered view, and do not commit `checklist.json` without the views rendered from it.
 - Do not hand-edit `docs/index.html` or the blocks between `fleet:` markers in `README.md`. A kit outside this
   repository generates them and overwrites edits. `scripts/render.py` does not touch them.
