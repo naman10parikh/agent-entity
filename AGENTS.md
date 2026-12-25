@@ -93,7 +93,7 @@ day its sources were read.
 | Command | What it proves |
 | --- | --- |
 | `python3 scripts/render.py --check` | The record is valid (ids, fields, groups, priorities, product slugs, verdicts, tiers, sources), and `README.md` and `PRODUCTS.md` match it. |
-| `python3 -m unittest discover -s tests -v` | The same, plus: the checker catches each fault it promises to catch, the score rescales over the parts it knows, and no internal field or non-`https` link is left in the record (14 tests). |
+| `python3 -m unittest discover -s tests -v` | The same, plus: the checker catches each fault it promises to catch, the score rescales over the parts it knows, and no internal field or non-`https` link is left in the record (18 tests). |
 | `python3 scripts/render.py --stale 90` | Lists the products whose evidence was read more than 90 days ago. |
 
 CI (`.github/workflows/ci.yml`) runs the first two on every push to `main` and every pull request. Every Monday,

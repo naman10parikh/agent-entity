@@ -29,6 +29,14 @@ LABEL = {"price": {"free": "Free to start", "low": "Low", "mid": "Mid", "high": 
 QUALITY = ("tested", "probe", "bench")
 
 
+def is_day(text):
+    """True for a real calendar day written YYYY-MM-DD, the form --stale reads."""
+    try:
+        return bool(re.match(r"^\d{4}-\d{2}-\d{2}$", text) and date.fromisoformat(text))
+    except ValueError:
+        return False
+
+
 def cols(rec):
     return list(rec["access"]["order"]) + list(rec["access"]["props"])
 
@@ -76,6 +84,8 @@ def problems(rec):
             out.append(f"{c.get('id')}: no components")
         for m in c.get("components") or []:
             ident(m.get("id"), c["id"])
+            if m.get("priority") and m["priority"] not in rec["priorities"]:
+                out.append(f"{m.get('id')}: unknown priority")
             if not m.get("elements"):
                 out.append(f"{m.get('id')}: no elements")
             for e in m.get("elements") or []:
@@ -90,12 +100,12 @@ def problems(rec):
             if not str(c.get(f, "")).strip():
                 out.append(f"{c.get('id')}.{f}: empty")
     routes = rec["access"]["routes"]
-    if set(cols(rec)) != set(routes) or set(rec["score"]["route_points"]) != set(routes):
+    if sorted(cols(rec)) != sorted(routes) or set(rec["score"]["route_points"]) != set(routes):
         out.append("access and score.route_points must name every route once")
     if set(rec["score"]["weights"]) != {"access", "adoption", "quality", "cost", "openness"}:
         out.append("score.weights: need access, adoption, quality, cost and openness")
     for slug, t in tools.items():
-        if not HTTPS.match(t.get("url", "")) or not re.match(r"^\d{4}-\d{2}-\d{2}$", t.get("read", "")):
+        if not HTTPS.match(t.get("url", "")) or not is_day(t.get("read", "")):
             out.append(f"tools.{slug}: needs an https url and a read date")
         for rid in cols(rec):
             r = t.get("routes", {}).get(rid, {})
@@ -245,14 +255,18 @@ def products_page(rec):
         s = score(rec, t)
         rows.append([plink(rec, slug)] + [mark(t["routes"][r]) for r in cols(rec)] +
                     [tier(t, "price"), tier(t, "adoption"), tier(t, "open"), "unscored" if s is None else str(s), t["read"]])
+    quality = ("No product here has a quality check with a public source yet, so quality is left out of every score and "
+               "the weights are rescaled over the rest.")
+    if any(subscores(rec, t)["quality"] is not None for t in rec["tools"].values()):
+        quality = ("Where a product has no quality check with a public source, quality is left out of its score and the "
+                   "weights are rescaled over the rest.")
     head = ["Product"] + [acc["routes"][r]["name"] for r in cols(rec)] + ["Price", "Adoption", "Openness", "Score", "Read"]
     p = ["# Every product, with its proof", "",
          f"_Generated from [checklist.json](checklist.json) by `python3 scripts/render.py`: {len(rec['tools'])} products. "
          "Edit the JSON, never this file._", "", acc["lead"], "",
          "Marks: ✓ yes and ◐ partial link to the proof · ✗ no · ? not verified (scored as no) · n/a does not apply. "
-         "The score and its weights are explained in the [checklist](README.md#how-a-product-is-scored). No product here "
-         "has a quality check with a public source yet, so quality is left out of every score and the weights are "
-         "rescaled over the rest.", "", table(head, rows)]
+         "The score and its weights are explained in the [checklist](README.md#how-a-product-is-scored). " + quality,
+         "", table(head, rows)]
     fewer = outranked(rec)
     if fewer:
         p += ["", "## Where the pick has fewer ticks", "",
