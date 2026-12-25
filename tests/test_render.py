@@ -86,8 +86,14 @@ class Checker(unittest.TestCase):
     def test_plain_http_link(self):
         self.assertTrue(self.broken(lambda r: self.first(r).update(links=["http://example.com"])))
 
+    def test_unknown_component_priority(self):
+        self.assertTrue(self.broken(lambda r: r["categories"][0]["components"][0].update(priority="P5")))
+
     def test_repeated_id(self):
         self.assertTrue(self.broken(lambda r: r["categories"][1].update(id=r["categories"][0]["id"])))
+
+    def test_route_named_twice(self):
+        self.assertTrue(self.broken(lambda r: r["access"]["props"].append("cli")))
 
     def test_tick_without_source(self):
         def change(r):
@@ -95,6 +101,9 @@ class Checker(unittest.TestCase):
             route.update(v="yes")
             route.pop("src", None)
         self.assertTrue(self.broken(change))
+
+    def test_read_date_that_is_not_a_day(self):
+        self.assertTrue(self.broken(lambda r: r["tools"]["mem0"].update(read="2026-09-31")))
 
     def test_unknown_tier(self):
         self.assertTrue(self.broken(lambda r: next(iter(r["tools"].values()))["price"].update(tier="cheap")))
@@ -109,6 +118,12 @@ class Score(unittest.TestCase):
         sub = render.subscores(REC, t)
         self.assertEqual(sub["access"], round(100 * (100 - 30) / 100))
         self.assertIsNone(sub["quality"])
+
+    def test_page_does_not_deny_a_quality_check_it_scored(self):
+        rec = copy.deepcopy(REC)
+        rec["tools"]["mem0"]["quality"] = {"bench": 40}
+        self.assertEqual(render.subscores(rec, rec["tools"]["mem0"])["quality"], 40)
+        self.assertNotIn("quality is left out of every score", render.products_page(rec))
 
     def test_unscored_without_enough_evidence(self):
         t = {"routes": {rid: {"v": "unknown"} for rid in render.cols(REC)},
