@@ -55,7 +55,7 @@ python3 scripts/render.py && python3 -m unittest discover -s tests -v
 - [`scripts/render.py`](scripts/render.py) checks the record and renders the block below and
   [PRODUCTS.md](PRODUCTS.md), where each product shows the ways an agent can use it on its own, its price, adoption,
   openness and score.
-- CI runs the tests and `render.py --check` on every push and pull request. The check fails when the record breaks a
+- CI runs the tests and `render.py --check` on every push to `main` and every pull request. The check fails when the record breaks a
   rule or a view no longer matches it.
 - Evidence ages: `python3 scripts/render.py --stale 90` lists the products whose sources were read more than 90 days
   ago, and a weekly job prints the same list in its run summary. Read a row's sources again before you buy on it.

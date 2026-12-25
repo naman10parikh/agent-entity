@@ -15,7 +15,7 @@ flowchart LR
   Products["PRODUCTS.md with scores"]
   Reader["Reader or coding agent"]
   Tests["Checker tests"]
-  CI["CI on every push"]
+  CI["CI on main pushes and pull requests"]
   Weekly["Weekly evidence-age job"]
   Summary["Run summary"]
   Person -- "edits" --> Json
