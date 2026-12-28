@@ -17,7 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 RECORD, README, PRODUCTS = ROOT / "checklist.json", ROOT / "README.md", ROOT / "PRODUCTS.md"
 START, END = "<!-- checklist:start -->", "<!-- checklist:end -->"
 ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9]+(?:-[a-z0-9]+)*)*\Z")
-HTTPS = re.compile(r"^https://\S+\Z")
+HTTPS = re.compile(r"^https://[^\s\x00-\x1f\x7f]+\Z")
+ENTITY = re.compile(r"&(?=#?\w+;)")  # a page would show &copy; as ©
 VERDICTS = {"yes", "partial", "no", "unknown", "na"}
 MARK = {"yes": "✓", "partial": "◐", "no": "✗", "unknown": "?", "na": "n/a"}
 TIERS = {"price": {"free": 100, "low": 80, "mid": 55, "high": 30, "sales": 15},
@@ -207,8 +208,15 @@ def table(head, rows):
                      ["| " + " | ".join(cell(x) for x in r) + " |" for r in rows])
 
 
+def link(text, url):
+    """A Markdown link whose text and address come out as they stand in the record, whatever signs they hold."""
+    text = re.sub(r"[\[\]`<\\]", lambda m: f"&#{ord(m[0])};", ENTITY.sub("&amp;", text))
+    url = re.sub(r"[()<>`\\]", lambda m: f"%{ord(m[0]):02X}", ENTITY.sub("&amp;", url))
+    return f"[{text}]({url})"
+
+
 def anchor(text):
-    return re.sub(r"[^a-z0-9 -]", "", text.lower()).strip().replace(" ", "-")
+    return re.sub(r"[^\w -]", "", text.lower()).strip().replace(" ", "-")  # GitHub keeps letters of every script, and _
 
 
 def ordered(rec):
@@ -217,7 +225,7 @@ def ordered(rec):
 
 def plink(rec, slug):
     t = rec["tools"][slug]
-    return f"[{t['name']}]({t['url']})"
+    return link(t["name"], t["url"])
 
 
 def pick_cell(rec, e):
@@ -227,7 +235,7 @@ def pick_cell(rec, e):
     if e.get("alts"):
         out += " Runner-up: " + ", ".join(plink(rec, s) for s in e["alts"]) + "."
     if e.get("links"):
-        out += " Sources: " + " ".join(f"[{i}]({u})" for i, u in enumerate(e["links"], 1))
+        out += " Sources: " + " ".join(link(str(i), u) for i, u in enumerate(e["links"], 1))
     return out
 
 
@@ -276,7 +284,7 @@ def readme_block(rec):
         p += ["", "## Entities in the wild", "", "Agent entities on the market, the doors people reach them by, and what "
               "other agents can call.", "",
               table(["Entity", "Maker", "Reached by", "What other agents can call", "Source"],
-                    [[x["name"], x["maker"], x["reached_by"], x["exposes"], f"[link]({x['src']})"] for x in rec["examples"]])]
+                    [[x["name"], x["maker"], x["reached_by"], x["exposes"], link("link", x["src"])] for x in rec["examples"]])]
     if rec.get("notes"):
         p += ["", "## Notes", ""] + [f"- {x}" for x in rec["notes"]]
     return "\n".join(p)
@@ -296,7 +304,7 @@ def outranked(rec):
 
 def mark(r):
     m = MARK[r["v"]]
-    return f"[{m}]({r['src']})" if r["v"] in ("yes", "partial") else m
+    return link(m, r["src"]) if r["v"] in ("yes", "partial") else m
 
 
 def products_page(rec):
@@ -348,6 +356,9 @@ def main(argv):
     if {"-h", "--help"} & set(argv):
         print(__doc__)
         return 0
+    if argv not in ([], ["--check"]) and not (len(argv) == 2 and argv[0] == "--stale" and re.fullmatch("[0-9]{1,6}", argv[1])):
+        print("nothing done: use no flag, --check or --stale with a number of days (--help says what each does)", file=sys.stderr)
+        return 2
     rec = json.loads(RECORD.read_text(encoding="utf-8"), object_pairs_hook=once)
     bad = problems(rec)
     if bad:
@@ -355,7 +366,7 @@ def main(argv):
         print("\n".join(lines).encode("utf-8", "backslashreplace").decode("utf-8"))
         return 1
     if "--stale" in argv:
-        days = int(argv[argv.index("--stale") + 1])
+        days = int(argv[1])
         old = [(s, t["read"]) for s, t in rec["tools"].items() if (date.today() - date.fromisoformat(t["read"])).days > days]
         print(f"{len(old)} of {len(rec['tools'])} products were read more than {days} days ago", *[f"  {s} {r}" for s, r in old], sep="\n")
         return 0

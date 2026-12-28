@@ -3,6 +3,7 @@
 python3 -m unittest discover -s tests -v
 """
 import copy
+import html
 import io
 import json
 import random
@@ -55,6 +56,21 @@ def changed(text, where, rnd):
     else:
         how, at[where[-1]] = f"put {ascii(value)[:60]}", value
     return rec, f"input: {how} at {where}"
+
+
+def links(page):
+    """Every link of a page as a browser gets it, [text, address], read by the rules of CommonMark."""
+    out = []
+    for m in re.finditer(r"\[((?:\\.|[^\[\]\\])*)\]\(", page.replace("\\|", "|")):
+        at, depth, address, text = m.end(), 0, "", m.string
+        while at < len(text) and text[at] > " " and (text[at] != ")" or depth):
+            if text[at] == "\\" and not text[at + 1].isalnum() and text[at + 1] > " ":
+                at += 1
+            else:
+                depth += (text[at] == "(") - (text[at] == ")")
+            address, at = address + text[at], at + 1
+        out.append([html.unescape(m.group(1)), html.unescape(address) if text[at:at + 1] == ")" else "no link"])
+    return out
 
 
 class Rules(unittest.TestCase):
@@ -112,3 +128,60 @@ class Rules(unittest.TestCase):
                 self.assertTrue(type(score) is int and 0 <= score <= 100, f"score {score}; input: {t}")
                 self.assertGreaterEqual(higher, score, f"a better {key} lowered the score; input: {t}")
         self.assertGreater(scored, 1000)
+
+    def test_every_link_leads_to_the_address_in_the_record(self):
+        """A product, a proof and a source open the address the record holds, and the map's links land on their headings."""
+        rnd, rec, bits = random.Random(3), json.loads(self.small), [*"ab()[]<>|\\`*_&;#?=%é漢", "&copy;", "&#40;", "\\)", "](", "a b"]
+        e, c = render.elements(rec)[0][2], rec["categories"][0]
+
+        def text(k):
+            return "".join(rnd.choices(bits, k=rnd.randrange(k)))
+        for _ in range(1500):
+            want = []
+            for slug, t in rec["tools"].items():
+                t.update(name=f"N{text(5)}", url=f"https://x.y/{text(7).replace(' ', '')}")
+                t["routes"] = {r: {"v": "yes", "src": f"https://p.y/{text(7).replace(' ', '')}"} for r in render.cols(rec)}
+                want += [[t["name"], t["url"]]] + [["✓", r["src"]] for r in t["routes"].values()]
+            e["links"] = [f"https://s.y/{text(7).replace(' ', '')}" for _ in range(2)]
+            c["name"], c["question"] = (f"N{rnd.choice(['é', '漢', '_x', ' & ', '-', '7', '?'])}z" for _ in range(2))
+            self.assertEqual(render.problems(rec), [])
+            got = links(render.products_page(rec))
+
+            def plain(rows):  # %28 and ( are one address to a browser
+                return sorted([name, re.sub(r"%(28|29|5C|3C|3E|60)", lambda m: chr(int(m[1], 16)), url)] for name, url in rows)
+            self.assertEqual(plain(x for x in got if x[1].startswith(("https", "no "))), plain(want), rec["tools"])
+            got = links(render.readme_block(rec))
+            shown = [["1", e["links"][0]], ["2", e["links"][1]], *([t["name"], t["url"]] for t in rec["tools"].values())]
+            self.assertEqual(plain(x for x in got if x[1].startswith(("https://s.y", "https://x.y", "no "))), plain(shown), e)
+            heading = re.sub(r"[^\w -]", "", f"1. {c['name']}: {c['question']}".lower()).replace(" ", "-")  # as GitHub does
+            self.assertIn(f"](#{heading})", render.readme_block(rec))
+
+    def test_only_a_command_line_it_knows_does_anything(self):
+        """A mistyped flag writes no page and fails, so it never passes for a check that found nothing."""
+        rnd, seen = random.Random(4), set()
+        words = ["--check", "--stale", "90", "0", "--chek", "-check", "--CHECK", "--stale=90", "--check=1", "check", "", "-1", "9" * 5000,
+                 "ninety", "1.5", "--dry-run", "--help", "-h", "--"]
+        with tempfile.TemporaryDirectory() as tmp:
+            record, readme, products = (Path(tmp) / n for n in ("checklist.json", "README.md", "PRODUCTS.md"))
+            record.write_text(self.small, encoding="utf-8")
+            with mock.patch.multiple(render, RECORD=record, README=readme, PRODUCTS=products), mock.patch("sys.stdout"), \
+                    mock.patch("sys.stderr"):
+                for _ in range(1500):
+                    old = f"{render.START}\nold\n{render.END}"
+                    readme.write_text(old, encoding="utf-8")
+                    products.write_text(old, encoding="utf-8")
+                    argv = rnd.choices(words, k=rnd.randrange(4))
+                    want = 2
+                    if {"-h", "--help"} & set(argv) or not argv or argv in (["--stale", "90"], ["--stale", "0"]):
+                        want = 0
+                    elif argv == ["--check"]:
+                        want = 1  # both pages are old
+                    try:
+                        code = render.main(argv)
+                    except Exception as stop:
+                        self.fail(f"{type(stop).__name__}: {str(stop)[:200]}; input: {str(argv)[:200]}")
+                    self.assertEqual(code, want, str(argv)[:200])
+                    kept = readme.read_text(encoding="utf-8") == products.read_text(encoding="utf-8") == old
+                    self.assertEqual(kept, bool(argv), str(argv)[:200])
+                    seen.add(" ".join(argv)[:20])
+        self.assertTrue({"", "--check", "--stale 90"} <= seen)
