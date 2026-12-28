@@ -5,6 +5,7 @@ python3 -m unittest discover -s tests -v
 import copy
 import json
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -15,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import render  # noqa: E402
 
-REC = json.loads((ROOT / "checklist.json").read_text())
+REC = json.loads((ROOT / "checklist.json").read_text(encoding="utf-8"))
 
 
 def strings(x):
@@ -41,10 +42,15 @@ class Record(unittest.TestCase):
             self.assertTrue(all(m["elements"] for m in c["components"]), c["id"])
 
     def test_views_current(self):
-        readme = (ROOT / "README.md").read_text()
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
         body = readme.split(render.START, 1)[1].split(render.END, 1)[0]
         self.assertEqual(body, "\n" + render.readme_block(REC) + "\n", "README.md is stale: run python3 scripts/render.py")
-        self.assertEqual((ROOT / "PRODUCTS.md").read_text(), render.products_page(REC), "PRODUCTS.md is stale")
+        self.assertEqual((ROOT / "PRODUCTS.md").read_text(encoding="utf-8"), render.products_page(REC), "PRODUCTS.md is stale")
+
+    def test_pages_are_utf_8_on_every_machine(self):
+        strict = [sys.executable, "-X", "warn_default_encoding", "-W", "error::EncodingWarning"]
+        run = subprocess.run([*strict, "scripts/render.py", "--check"], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
 
     def test_no_internal_fields(self):
         for key in ("source", "states", "scopes", "stages", "changes", "unverified", "named", "added", "model"):
@@ -84,6 +90,36 @@ class Checker(unittest.TestCase):
                        lambda r: r["categories"][0]["components"][0].update(what="")):
             self.assertTrue(self.broken(change))
 
+    def test_text_a_page_cannot_hold(self):
+        for text in ("an emoji cut in two: \ud83d", "two\r\nlines", "one\rtwo", render.START, render.END):
+            self.assertTrue(self.broken(lambda r: self.first(r).update(why=text)), ascii(text))
+
+    def test_wrong_kind_of_value(self):
+        for change in (lambda r: r["tools"]["mem0"].update(price="free"),
+                       lambda r: r["tools"]["mem0"].update(url=None),
+                       lambda r: self.first(r).update(tools="mem0"),
+                       lambda r: self.first(r).update(open=["Letta", "Mem0"]),
+                       lambda r: r["examples"][0].pop("maker")):
+            self.assertTrue(self.broken(change))
+
+    def test_null_links_mean_none(self):
+        self.assertEqual(self.broken(lambda r: self.first(r).update(links=None)), [])
+
+    def test_line_end_after_an_id_or_a_link(self):
+        for change in (lambda r: self.first(r).update(id=self.first(r)["id"] + "\n"),
+                       lambda r: r["tools"]["mem0"].update(url="https://example.com\n")):
+            self.assertTrue(self.broken(change))
+
+    def test_quality_that_is_not_a_number_from_0_to_100(self):
+        for value in (1000, -5, float("nan"), True, "80"):
+            self.assertTrue(self.broken(lambda r: r["tools"]["mem0"].update(quality={"bench": value})), value)
+
+    def test_repeated_layer(self):
+        self.assertTrue(self.broken(lambda r: r["groups"].append(r["groups"][0])))
+
+    def test_example_source_that_is_not_https(self):
+        self.assertTrue(self.broken(lambda r: r["examples"][0].update(src="http://example.com")))
+
     def test_empty_pick(self):
         self.assertTrue(self.broken(lambda r: self.first(r).update(pick="")))
 
@@ -100,12 +136,12 @@ class Checker(unittest.TestCase):
         self.assertTrue(self.broken(lambda r: r["categories"][0]["components"][0].update(priority="P5")))
 
     def test_product_named_twice(self):
-        text = (ROOT / "checklist.json").read_text()
+        text = (ROOT / "checklist.json").read_text(encoding="utf-8")
         twice = text.replace('\n  "mem0": {', '\n  "mem0": {"name": "The first entry"},\n  "mem0": {', 1)
         self.assertNotEqual(text, twice)
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "checklist.json"
-            path.write_text(twice)
+            path.write_text(twice, encoding="utf-8")
             with mock.patch.object(render, "RECORD", path), self.assertRaises(SystemExit) as stop:
                 render.main(["--check"])
         self.assertIn("mem0", str(stop.exception))
@@ -125,6 +161,9 @@ class Checker(unittest.TestCase):
 
     def test_read_date_that_is_not_a_day(self):
         self.assertTrue(self.broken(lambda r: r["tools"]["mem0"].update(read="2026-09-31")))
+
+    def test_read_date_that_has_not_come(self):
+        self.assertTrue(self.broken(lambda r: r["tools"]["mem0"].update(read="2962-09-27")))
 
     def test_unknown_tier(self):
         self.assertTrue(self.broken(lambda r: next(iter(r["tools"].values()))["price"].update(tier="cheap")))
