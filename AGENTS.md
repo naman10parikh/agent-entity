@@ -93,7 +93,7 @@ day its sources were read.
 | Command | What it proves |
 | --- | --- |
 | `python3 scripts/render.py --check` | The record is valid (ids, fields, groups, priorities, product slugs, verdicts, tiers, sources), and `README.md` and `PRODUCTS.md` match it. |
-| `python3 -m unittest discover -s tests -v` | The same, plus: the checker catches each fault it promises to catch, the score rescales over the parts it knows, and no internal field or non-`https` link is left in the record (18 tests). |
+| `python3 -m unittest discover -s tests -v` | The same, plus: the checker catches each fault it promises to catch, the score rescales over the parts it knows, and no internal field or non-`https` link is left in the record (31 tests). |
 | `python3 scripts/render.py --stale 90` | Lists the products whose evidence was read more than 90 days ago. |
 
 CI (`.github/workflows/ci.yml`) runs the first two on every push to `main` and every pull request. Every Monday,
@@ -140,6 +140,7 @@ shows only the entries you meant to change, their rendered views and any hand-ty
 | `PRODUCTS.md` | Every product a pick names, with each route's verdict and its proof, rendered |
 | `scripts/render.py` | Validates the record and renders both views |
 | `tests/test_render.py` | Tests for the record, the views and the checker |
+| `tests/test_rules.py` | Two rules that must hold whatever the input, each tried on 1,000 or more generated inputs |
 | `identity/` | `SOUL.md`, `BRAND.md` and `HEARTBEAT.md`: Atlas, the list's keeper |
 | `.github/workflows/` | `ci.yml` and `stale.yml` (see Checks), and `release.yml`, which publishes a GitHub release when a `v*` tag is pushed, without running the tests |
 | `docs/` | `README.md`, how it works, written by hand; `index.html`, the web page, generated outside this repository |

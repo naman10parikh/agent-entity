@@ -10,14 +10,14 @@ Standard library only. Edit checklist.json, never the generated text.
 import json
 import re
 import sys
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 RECORD, README, PRODUCTS = ROOT / "checklist.json", ROOT / "README.md", ROOT / "PRODUCTS.md"
 START, END = "<!-- checklist:start -->", "<!-- checklist:end -->"
-ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9]+(?:-[a-z0-9]+)*)*$")
-HTTPS = re.compile(r"^https://\S+$")
+ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9]+(?:-[a-z0-9]+)*)*\Z")
+HTTPS = re.compile(r"^https://\S+\Z")
 VERDICTS = {"yes", "partial", "no", "unknown", "na"}
 MARK = {"yes": "✓", "partial": "◐", "no": "✗", "unknown": "?", "na": "n/a"}
 TIERS = {"price": {"free": 100, "low": 80, "mid": 55, "high": 30, "sales": 15},
@@ -27,12 +27,51 @@ LABEL = {"price": {"free": "Free to start", "low": "Low", "mid": "Mid", "high": 
          "adoption": {"leader": "Leader", "strong": "Strong", "growing": "Growing", "niche": "Niche"},
          "open": {"open": "Open source", "source-available": "Source-available", "closed": "Closed"}}
 QUALITY = ("tested", "probe", "bench")
+# What a page cannot hold: a carriage return, which is read back as another line end, or half a character (an emoji cut in two).
+UNSAFE = re.compile("[\r\ud800-\udfff]")
+
+
+def texts(*names):
+    return dict.fromkeys(names, str)
+
+
+# What the views read, and its kind: str is text, int a number from 0 to 100, "*" any key. A "?" marks what may be left out.
+SHAPE = {
+    **texts("name", "version", "read", "lead"), "levels": {"*": str}, "columns": {"*": str}, "priorities": {"*": str},
+    "groups": [texts("id", "name")],
+    "access": {"lead": str, "order": [str], "props": [str], "routes": {"*": texts("name", "means", "why")}},
+    "score": {"weights": {"*": int}, "route_points": {"*": int}, "min_known": int, "quality_cap": int, "rules": [str]},
+    "categories": [{**texts("id", "name", "group", "priority", "question", "what"), "components": [
+        {**texts("id", "name", "what", "priority?"), "elements": [
+            {**texts("id", "name", "what", "open", "closed", "pick", "why"), "links?": [str], "tools?": [str], "alts?": [str]}]}]}],
+    "tools": {"*": {**texts("name", "url", "read"), "routes": {"*": texts("v")}, "price": texts("tier"), "adoption": texts("tier"),
+                    "open": texts("tier"), "quality?": {f"{k}?": int for k in QUALITY}}},
+    "identity?": {**texts("lead", "rule", "footer"), "kinds": [{**texts("name", "where", "question"), "items": [str]}]},
+    "examples?": [texts("name", "maker", "reached_by", "exposes", "src")], "notes?": [str]}
+KIND = {str: "text", int: "a number from 0 to 100", list: "a list", dict: "an object"}
+
+
+def misfits(x, shape, where="record"):
+    """Each value that is missing or of the wrong kind, as a plain sentence that says where it is."""
+    kind = shape if isinstance(shape, type) else type(shape)
+    if x is None:
+        return [f"{where}: missing"]
+    if not (type(x) in (int, float) and 0 <= x <= 100 if kind is int else isinstance(x, kind)):
+        return [f"{where}: must be {KIND[kind]}, not {ascii(x)[:40]}"]
+    if kind is list:
+        return [m for i, v in enumerate(x) for m in misfits(v, shape[0], f"{where}[{i}]")]
+    if kind is dict and "*" in shape:
+        return [m for k, v in x.items() for m in misfits(v, shape["*"], f"{where}.{k}")]
+    if kind is dict:
+        fields = [(k.rstrip("?"), inner) for k, inner in shape.items() if k[-1] != "?" or x.get(k[:-1])]
+        return [m for k, inner in fields for m in misfits(x.get(k), inner, f"{where}.{k}")]
+    return []
 
 
 def is_day(text):
-    """True for a real calendar day written YYYY-MM-DD, the form --stale reads."""
+    """True for a real calendar day written YYYY-MM-DD, the form --stale reads, that has come (or comes tomorrow: time zones)."""
     try:
-        return bool(re.match(r"^\d{4}-\d{2}-\d{2}$", text) and date.fromisoformat(text))
+        return bool(re.match(r"^\d{4}-\d{2}-\d{2}$", text) and date.fromisoformat(text) <= date.today() + timedelta(days=1))
     except ValueError:
         return False
 
@@ -47,7 +86,9 @@ def elements(rec):
 
 def problems(rec):
     """Everything wrong with the record, as plain sentences. An empty list means it is valid."""
-    out, seen = [], set()
+    out, seen = misfits(rec, SHAPE), set()
+    if out:
+        return out
     for key in ("name", "version", "read", "lead", "levels", "columns", "priorities", "groups", "access", "score",
                 "categories", "tools"):
         if not rec.get(key):
@@ -59,8 +100,11 @@ def problems(rec):
         if isinstance(x, str):
             if "\u2014" in x or "\u2013" in x:
                 out.append(f"{where}: an em or en dash")
+            if UNSAFE.search(x) or START in x or END in x:
+                out.append(f"{where}: a carriage return, half a character or a checklist marker")
         elif isinstance(x, dict):
             for k, v in x.items():
+                walk(k, f"{where}.{k}")
                 walk(v, f"{where}.{k}")
         elif isinstance(x, list):
             for i, v in enumerate(x):
@@ -68,6 +112,8 @@ def problems(rec):
 
     walk(rec, "record")
     groups, tools = {g["id"] for g in rec["groups"]}, rec["tools"]
+    if len(groups) < len(rec["groups"]):
+        out.append("groups: an id is repeated")
 
     def ident(value, parent=None):
         if not isinstance(value, str) or not ID.match(value) or value in seen:
@@ -96,8 +142,8 @@ def problems(rec):
                 for f in ("name", "what", "open", "closed", "pick", "why"):
                     if not str(e.get(f) or "").strip():
                         out.append(f"{e.get('id')}.{f}: empty")
-                out += [f"{e['id']}: link {u!r} is not https" for u in e.get("links", []) if not HTTPS.match(u)]
-                out += [f"{e['id']}: names {s!r}, not in tools" for s in e.get("tools", []) + e.get("alts", [])
+                out += [f"{e['id']}: link {u!r} is not https" for u in e.get("links") or [] if not HTTPS.match(u)]
+                out += [f"{e['id']}: names {s!r}, not in tools" for s in (e.get("tools") or []) + (e.get("alts") or [])
                         if s not in tools]
         for f in ("name", "question", "what"):
             if not str(c.get(f) or "").strip():
@@ -121,6 +167,7 @@ def problems(rec):
         for key, allowed in TIERS.items():
             if (t.get(key) or {}).get("tier") not in set(allowed) | {"unknown"}:
                 out.append(f"tools.{slug}.{key}: unknown tier")
+    out += [f"examples: source {x['src']!r} is not https" for x in rec.get("examples") or [] if not HTTPS.match(x["src"])]
     return out
 
 
@@ -301,24 +348,25 @@ def main(argv):
     if {"-h", "--help"} & set(argv):
         print(__doc__)
         return 0
-    rec = json.loads(RECORD.read_text(), object_pairs_hook=once)
+    rec = json.loads(RECORD.read_text(encoding="utf-8"), object_pairs_hook=once)
     bad = problems(rec)
     if bad:
-        print(f"checklist.json has {len(bad)} problem(s):", *[f"  - {x}" for x in bad[:60]], sep="\n")
+        lines = [f"checklist.json has {len(bad)} problem(s):", *[f"  - {x}" for x in bad[:60]]]
+        print("\n".join(lines).encode("utf-8", "backslashreplace").decode("utf-8"))
         return 1
     if "--stale" in argv:
         days = int(argv[argv.index("--stale") + 1])
         old = [(s, t["read"]) for s, t in rec["tools"].items() if (date.today() - date.fromisoformat(t["read"])).days > days]
         print(f"{len(old)} of {len(rec['tools'])} products were read more than {days} days ago", *[f"  {s} {r}" for s, r in old], sep="\n")
         return 0
-    views = {README: splice(README.read_text(), readme_block(rec)), PRODUCTS: products_page(rec)}
-    stale = [p.name for p, body in views.items() if not p.exists() or p.read_text() != body]
+    views = {README: splice(README.read_text(encoding="utf-8"), readme_block(rec)), PRODUCTS: products_page(rec)}
+    stale = [p.name for p, body in views.items() if not p.exists() or p.read_text(encoding="utf-8") != body]
     print(f"checklist.json valid: {len(rec['categories'])} categories, {len(elements(rec))} elements, {len(rec['tools'])} products")
     if "--check" in argv:
         print("stale: " + ", ".join(stale) + " (run python3 scripts/render.py)" if stale else "README.md and PRODUCTS.md are current")
         return 1 if stale else 0
     for p, body in views.items():
-        p.write_text(body)
+        p.write_text(body, encoding="utf-8")
     print("rewrote " + ", ".join(stale) if stale else "already current")
     return 0
 
