@@ -93,15 +93,15 @@ day its sources were read.
 | Command | What it proves |
 | --- | --- |
 | `python3 scripts/render.py --check` | The record is valid (ids, fields, groups, priorities, product slugs, verdicts, tiers, sources), and `README.md` and `PRODUCTS.md` match it. |
-| `python3 -m unittest discover -s tests -v` | The same, plus: the checker catches each fault it promises to catch, the score rescales over the parts it knows, and no internal field or non-`https` link is left in the record (31 tests). |
+| `python3 -m unittest discover -s tests -v` | The same, plus: the checker catches each fault it promises to catch, the score rescales over the parts it knows, and no internal field or non-`https` link is left in the record. |
 | `python3 scripts/render.py --stale 90` | Lists the products whose evidence was read more than 90 days ago. |
 
 CI (`.github/workflows/ci.yml`) runs the first two on every push to `main` and every pull request. Every Monday,
 `.github/workflows/stale.yml` runs the check again and lists aged evidence in its run summary. It only reads: a
 person decides what changes.
 
-`scripts/render.py` ignores a flag it does not know. A typo such as `--chek` on a valid record rewrites both views
-instead of checking them, so copy the flags exactly. `--stale` needs a number of days after it.
+`scripts/render.py` takes one flag at a time. With a flag it does not know, or `--stale` without a number of days after
+it, it changes nothing and exits 2.
 
 A change to the record is done when `python3 scripts/render.py --check` and the unit tests both pass, and the diff
 shows only the entries you meant to change, their rendered views and any hand-typed counts.
@@ -112,7 +112,7 @@ shows only the entries you meant to change, their rendered views and any hand-ty
    class. Run the tests and see it fail.
 2. Fix `scripts/render.py`, then run the tests again. If the fix changes the rendered text, run
    `python3 scripts/render.py` and read the diff of both views.
-3. Run `python3 scripts/render.py --check`. If the number of tests changed, update the count in the table above.
+3. Run `python3 scripts/render.py --check`.
 4. Stage the changed files by name and commit them on a branch, not on `main`: a person reviews every change before
    it is merged (`CONTRIBUTING.md`).
 
@@ -140,7 +140,7 @@ shows only the entries you meant to change, their rendered views and any hand-ty
 | `PRODUCTS.md` | Every product a pick names, with each route's verdict and its proof, rendered |
 | `scripts/render.py` | Validates the record and renders both views |
 | `tests/test_render.py` | Tests for the record, the views and the checker |
-| `tests/test_rules.py` | Two rules that must hold whatever the input, each tried on 1,000 or more generated inputs |
+| `tests/test_rules.py` | Rules that must hold whatever the input, each tried on 1,000 or more generated inputs |
 | `identity/` | `SOUL.md`, `BRAND.md` and `HEARTBEAT.md`: Atlas, the list's keeper |
 | `.github/workflows/` | `ci.yml` and `stale.yml` (see Checks), and `release.yml`, which publishes a GitHub release when a `v*` tag is pushed, without running the tests |
 | `docs/` | `README.md`, how it works, written by hand; `index.html`, the web page, generated outside this repository |

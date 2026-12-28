@@ -169,6 +169,27 @@ class Checker(unittest.TestCase):
         self.assertTrue(self.broken(lambda r: next(iter(r["tools"].values()))["price"].update(tier="cheap")))
 
 
+class Pages(unittest.TestCase):
+    def test_a_bracket_in_a_name_or_an_address_does_not_break_the_link(self):
+        rec = copy.deepcopy(REC)
+        rec["tools"]["mem0"].update(name="Mem0 [beta", url="https://example.com/a)b")
+        rec["tools"]["mem0"]["routes"]["api"] = {"v": "yes", "src": "https://example.com/wiki/API_(web"}
+        page = render.products_page(rec)
+        self.assertIn("[Mem0 &#91;beta](https://example.com/a%29b)", page)
+        self.assertIn("[✓](https://example.com/wiki/API_%28web)", page)
+
+    def test_a_flag_it_does_not_know_changes_nothing_and_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pages = {n: Path(tmp) / n for n in ("README", "PRODUCTS")}
+            pages["README"].write_text(f"{render.START}\nold\n{render.END}", encoding="utf-8")
+            pages["PRODUCTS"].write_text("old", encoding="utf-8")
+            before = [p.read_bytes() for p in pages.values()]
+            with mock.patch.multiple(render, **pages), mock.patch("sys.stdout"), mock.patch("sys.stderr"):
+                for argv in (["--chek"], ["--stale"], ["--stale=90"], ["--stale", "ninety"], ["--check", "--fast"]):
+                    self.assertEqual(render.main(argv), 2, argv)
+            self.assertEqual([p.read_bytes() for p in pages.values()], before)
+
+
 class Score(unittest.TestCase):
     def test_weights_rescale_over_known_parts(self):
         t = {"routes": {rid: {"v": "yes", "src": "https://example.com"} for rid in render.cols(REC)},
