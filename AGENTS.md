@@ -78,7 +78,7 @@ jq '.tools["mem0"].routes | map_values(.v)' checklist.json
    standard library only).
 3. Stage `checklist.json`, `README.md` and `PRODUCTS.md` by name and commit them together.
 4. If you add or remove a component or element, also update the counts typed by hand in the `README.md` intro (above the
-   `checklist` markers), `llms.txt` and `identity/SOUL.md`. No test checks them. The right numbers are in the first line
+   `checklist` markers), `llms.txt`, `identity/SOUL.md` and the Harness text ("eleven"). No test checks them. The right numbers are in the first line
    of the rendered `README.md` block.
 5. For a new category or component, open an issue first (`CONTRIBUTING.md`). If the number of categories changes, search
    the whole repository for the old number and change it by hand, including in `test_shape` in `tests/test_render.py`.
@@ -93,7 +93,7 @@ day its sources were read.
 | Command | What it proves |
 | --- | --- |
 | `python3 scripts/render.py --check` | The record is valid (ids, fields, groups, priorities, product slugs, verdicts, tiers, sources), and `README.md` and `PRODUCTS.md` match it. |
-| `python3 -m unittest discover -s tests -v` | The same, plus: the checker catches each fault it promises to catch, the score rescales over the parts it knows, and no internal field or non-`https` link is left in the record. |
+| `python3 -m unittest discover -s tests -v` | The same, plus: the checker catches the faults that the `Checker` tests try, the score rescales over the parts it knows, and no internal field or non-`https` link is left in the record. |
 | `python3 scripts/render.py --stale 90` | Lists the products whose evidence was read more than 90 days ago. |
 
 CI (`.github/workflows/ci.yml`) runs the first two on every push to `main` and every pull request. Every Monday,
@@ -137,7 +137,7 @@ shows only the entries you meant to change, their rendered views and any hand-ty
 | --- | --- |
 | `checklist.json` | The list, the one source |
 | `README.md` | The list for people; the block between the `checklist` markers is rendered |
-| `PRODUCTS.md` | Every product a pick names, with each route's verdict and its proof, rendered |
+| `PRODUCTS.md` | Every product in `tools`, with each route's verdict and its proof, rendered |
 | `scripts/render.py` | Validates the record and renders both views |
 | `tests/test_render.py` | Tests for the record, the views and the checker |
 | `tests/test_rules.py` | Rules that must hold whatever the input, each tried on 1,000 or more generated inputs |

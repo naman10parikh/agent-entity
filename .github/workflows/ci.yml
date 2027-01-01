@@ -20,3 +20,5 @@ jobs:
         run: python3 -m unittest discover -s tests -v
       - name: README.md and PRODUCTS.md match checklist.json
         run: python3 scripts/render.py --check
+      - name: Tests of the guards in .claude/hooks
+        run: node --test .claude/hooks/check-guards.mjs
