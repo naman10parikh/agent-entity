@@ -145,4 +145,4 @@ shows only the entries you meant to change, their rendered views and any hand-ty
 | `.github/workflows/` | `ci.yml` and `stale.yml` (see Checks), and `release.yml`, which publishes a GitHub release when a `v*` tag is pushed, without running the tests |
 | `docs/` | `README.md`, how it works, written by hand; `index.html`, the web page, generated outside this repository |
 | `llms.txt` | A map of this repository for agents that read first |
-| `.claude/` | The Claude Code harness: `settings.json` runs two hooks from `hooks/`, one that blocks dangerous shell commands and one that protects secret files. After changing a hook, run `node --test .claude/hooks/check-guards.mjs` (needs Node.js; CI does not run it) |
+| `.claude/` | The Claude Code harness: `settings.json` runs two hooks from `hooks/`, one that blocks dangerous shell commands and one that protects secret files. After changing a hook, run `node --test .claude/hooks/check-guards.mjs` (needs Node.js; CI runs it too) |
